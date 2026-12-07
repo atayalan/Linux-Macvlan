@@ -249,7 +249,9 @@ static __always_inline void ataya_vlan_restore(struct sk_buff *skb,
 {
 	int ret;
 
-	if (likely(!skb_vlan_tag_present(skb)) || !strstr(dev->name, "xdp"))
+	/* prefix match only: "pod-xdp0" must keep the stock behavior */
+	if (likely(!skb_vlan_tag_present(skb)) ||
+	    strncmp(dev->name, "xdp", 3))
 		return;
 
 	skb_reset_network_header(skb);
@@ -258,9 +260,16 @@ static __always_inline void ataya_vlan_restore(struct sk_buff *skb,
 	skb_push(skb, ETH_HLEN);
 	skb_reset_mac_header(skb);
 	ret = skb_vlan_push(skb, skb->vlan_proto, skb->vlan_tci);
-	if (unlikely(ret))
+	if (unlikely(ret)) {
 		net_warn_ratelimited("%s: VLAN tag restore failed: %d\n",
 				     dev->name, ret);
+		return;
+	}
+	/* skb_vlan_push() inserts the metadata tag into the frame but then
+	 * records the supplied tag in metadata again (6.8 and 7.0); clear it so
+	 * the tag is represented exactly once, in the frame.
+	 */
+	__vlan_hwaccel_clear_tag(skb);
 }
 
 static int macvlan_broadcast_one(struct sk_buff *skb,
