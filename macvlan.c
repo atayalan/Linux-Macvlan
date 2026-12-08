@@ -260,6 +260,11 @@ static __always_inline void ataya_vlan_restore(struct sk_buff *skb,
 	skb_push(skb, ETH_HLEN);
 	skb_reset_mac_header(skb);
 	ret = skb_vlan_push(skb, skb->vlan_proto, skb->vlan_tci);
+	/* Back to the RX position (data just past the Ethernet header, at the
+	 * VLAN header when the push worked) on both paths: the stack, including
+	 * skb_vlan_untag() on XDP_PASS, parses from skb->data.
+	 */
+	skb_pull(skb, ETH_HLEN);
 	if (unlikely(ret)) {
 		net_warn_ratelimited("%s: VLAN tag restore failed: %d\n",
 				     dev->name, ret);
@@ -270,6 +275,11 @@ static __always_inline void ataya_vlan_restore(struct sk_buff *skb,
 	 * the tag is represented exactly once, in the frame.
 	 */
 	__vlan_hwaccel_clear_tag(skb);
+	/* 6.8 leaves network_header at L3 and mac_len at 18, 7.0 moves
+	 * network_header back; normalize to "VLAN header is the network header".
+	 */
+	skb_reset_network_header(skb);
+	skb_reset_mac_len(skb);
 }
 
 static int macvlan_broadcast_one(struct sk_buff *skb,
